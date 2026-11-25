@@ -7853,11 +7853,11 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
             <div id="po-select-zone">
               <label>Personnage</label>
               <select id="po-personnage-select"><option value="">— Sélectionner —</option><option value="__new__">+ Créer un nouveau personnage</option></select>
-              <input id="po-nouveau-nom" placeholder="Nom du nouveau personnage" style="display:none; margin-top:8px;">
+              <input id="po-nouveau-nom" placeholder="Nom du nouveau personnage" style="display:none; margin-top:8px;"><div id="c147-new" style="display:none"><p>Fiche Light · seul le nom est obligatoire.</p><label>Âge</label><input id="c147-age"><label>Profession / fonction</label><input id="c147-job"><label>Personnalité</label><textarea id="c147-personality"></textarea><label>Description physique</label><textarea id="c147-physical"></textarea><label>Informations essentielles</label><textarea id="c147-notes"></textarea></div>
             </div>
             <div class="row2" style="margin-top:12px;">
               <div><label>Rôle narratif</label><input id="po-role" placeholder="Héroïne, Antagoniste..."></div>
-              <div><label>Importance</label><select id="po-importance"><option value="">—</option><option value="principal">Principal</option><option value="secondaire">Secondaire</option><option value="figuration">Figuration</option></select></div>
+              <div><label>Importance</label><select id="po-importance"><option value="">—</option><option value="principal">Principal</option><option value="secondaire">Secondaire</option><option value="figuration">Apparition</option></select></div>
             </div>
             <div class="row2" style="margin-top:12px;">
               <div><label>POV</label><select id="po-pov"><option value="">Aucun</option><option value="principal">Principal</option><option value="secondaire">Secondaire</option></select></div>
@@ -7882,7 +7882,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     const { data: allPersonnages } = await db().from('personnages').select('id, nom').order('nom');
     const sel = document.getElementById('po-personnage-select');
     sel.innerHTML = '<option value="">— Sélectionner —</option>' + (allPersonnages||[]).map(p=>`<option value="${p.id}">${p.nom}</option>`).join('') + '<option value="__new__">+ Créer un nouveau personnage</option>';
-    document.getElementById('po-nouveau-nom').style.display = 'none';
+    document.getElementById('po-nouveau-nom').style.display = 'none'; c147Toggle(false); for(const k of ['po-nouveau-nom','c147-age','c147-job','c147-personality','c147-physical','c147-notes']) document.getElementById(k).value='';
     document.getElementById('po-role').value=''; document.getElementById('po-importance').value='';
     document.getElementById('po-pov').value=''; document.getElementById('po-faction').value=''; document.getElementById('po-etat').value='';
 
@@ -7905,7 +7905,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
   }
   document.addEventListener('change', (e) => {
     if (e.target && e.target.id === 'po-personnage-select') {
-      document.getElementById('po-nouveau-nom').style.display = (e.target.value === '__new__') ? 'block' : 'none';
+      document.getElementById('po-nouveau-nom').style.display = (e.target.value === '__new__') ? 'block' : 'none'; c147Toggle(e.target.value === '__new__');
     }
   });
   function closePersonnageOeuvreModal(){ document.getElementById('modal-po-overlay').classList.remove('open'); }
@@ -7917,7 +7917,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       if (selVal === '__new__') {
         const nom = document.getElementById('po-nouveau-nom').value.trim();
         if (!nom) { alert('Donne un nom au nouveau personnage.'); return; }
-        const { data, error } = await db().from('personnages').insert({ user_id: currentUser.id, nom }).select('id').single();
+        const { data, error } = await db().from('personnages').insert({ user_id: currentUser.id, nom, resume: c147Val('c147-notes'), contenu:{format_fiche:'light',universel:c147Fields()} }).select('id').single();
         if (error) { alert('Erreur : ' + error.message); return; }
         personnageId = data.id;
       } else {
@@ -9131,7 +9131,8 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     const linkedWorks=links.map(l=>({...l,work:works.find(w=>w.id===l.oeuvre_id)})).filter(x=>x.work);
     let contextWork=(currentCharacterContextWorkV575&&works.find(w=>w.id===currentCharacterContextWorkV575))||linkedWorks[0]?.work||null;if(!contextWork&&linkedWorks.length)contextWork=linkedWorks[0].work;
     const contextLink=contextWork?linkedWorks.find(x=>x.work.id===contextWork.id):linkedWorks[0];
-    if(String(contextLink?.importance||'').toLowerCase()==='secondaire'){
+    if(p.contenu?.format_fiche==='light'){renderLightC147(content,p,d,contextLink,contextWork,medias);return;}
+    if(p.contenu?.format_fiche==='secondaire'||(p.contenu?.format_fiche!=='complete'&&String(contextLink?.importance||'').toLowerCase()==='secondaire')){
       renderSecondaryCharacterPageC114(content,p,d,contextLink,contextWork,rels,medias);
       return;
     }
@@ -9147,6 +9148,14 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     currentCharacterTabV573=tab;
     renderCharacterTabV573(document.getElementById('character-detail-body'),p,d,linkedWorks,rels,medias,tab,contextWork);
   }
+
+function c147Val(id){return document.getElementById(id)?.value.trim()||''}
+function c147Fields(){return {age:c147Val('c147-age'),secondaire_fonction:c147Val('c147-job'),secondaire_personnalite:c147Val('c147-personality'),light_physique:c147Val('c147-physical'),secondaire_utilite:c147Val('c147-notes')}}
+function c147Toggle(on){document.getElementById('c147-new').style.display=on?'block':'none';for(const id of ['po-faction','po-etat']){const el=document.getElementById(id);if(el)el.parentElement.style.display=on?'none':''}}
+function renderLightC147(content,p,d,link,work,medias){const id=p.id,w=work?.id||'';const portrait=p.portrait_url||'';content.innerHTML=`<div class="character-detail passerelle-character-theme"><div class="character-hero liam-character-hero"><div class="character-hero-content"><div class="character-hero-copy"><h1 class="character-hero-name">${safeText(p.nom)}</h1><div class="character-hero-tags"><span>Light</span><span>${safeText(link?.importance==='figuration'?'Apparition':link?.importance||'')}</span><span>${safeText(link?.role||'')}</span>${link?.pov?'<span>POV</span>':''}</div></div><div class="character-hero-actions"><button onclick="renderPersonnages()">←</button><button onclick="openCharacterWorkChooserLiam('${id}')">📖</button><button onclick="editLightC147('${id}','${w}')">Modifier</button><button onclick="openMediaUploadDrawerV566('character','${id}')">Visuels</button></div></div></div><div class="character-page"><div class="character-overview-grid"><section class="character-panel character-portrait-card"><h3>Portrait</h3>${portrait?`<img src="${safeText(portrait)}">`:'Portrait facultatif'}</section><div class="character-overview-side"><section class="character-panel"><h3>Essentiel</h3>${characterInfoLinesV575([['Âge',d.age],['Profession',d.secondaire_fonction],['Personnalité',secondaryListC114(d.secondaire_personnalite)],['Description physique',d.light_physique],['Informations essentielles',d.secondaire_utilite||p.resume]])}</section><section class="character-panel"><h3>Galerie de visuels</h3><div style="display:flex;flex-wrap:wrap;gap:12px">${medias.filter(m=>characterMediaUrlV575(m)).map(m=>`<a href="${safeText(characterMediaUrlV575(m))}" target="_blank" rel="noopener"><img style="width:120px;height:150px;object-fit:cover" src="${safeText(characterMediaUrlV575(m))}"></a>`).join('')}</div></section></div></div></div></div>`}
+async function editLightC147(id,w){const {data:p,error}=await db().from('personnages').select('*').eq('id',id).single();if(error)return alert(error.message);const d=characterDataV573(p);openDrawer('Fiche Light · '+p.nom,`<div class="panel"><label>Nom</label><input id="c147-edit-name" value="${safeText(p.nom)}">${[['age','Âge',d.age],['job','Profession',d.secondaire_fonction],['personality','Personnalité',secondaryListC114(d.secondaire_personnalite)],['physical','Description physique',d.light_physique],['notes','Informations essentielles',d.secondaire_utilite||p.resume]].map(([k,l,v])=>`<label>${l}</label><textarea id="c147-edit-${k}">${safeText(v||'')}</textarea>`).join('')}<label>Format de fiche</label><select id="c147-format"><option value="light">Light</option><option value="secondaire">Secondaire</option><option value="complete">Complète</option></select><button class="btn-primary" onclick="saveLightC147('${id}','${w}',this)">Enregistrer</button></div>`)}
+async function saveLightC147(id,w,btn){const nom=c147Val('c147-edit-name');if(!nom)return alert('Nom obligatoire');btn.disabled=true;try{const {data:p,error}=await db().from('personnages').select('contenu').eq('id',id).single();if(error)throw error;const contenu={...(p.contenu||{}),format_fiche:c147Val('c147-format'),universel:{...characterDataV573(p),nom_complet:nom,age:c147Val('c147-edit-age'),secondaire_fonction:c147Val('c147-edit-job'),secondaire_personnalite:c147Val('c147-edit-personality'),light_physique:c147Val('c147-edit-physical'),secondaire_utilite:c147Val('c147-edit-notes')}};const r=await db().from('personnages').update({nom,resume:contenu.universel.secondaire_utilite,contenu,updated_at:new Date().toISOString()}).eq('id',id);if(r.error)throw r.error;closeDrawer();await openCharacterDetailV573(id,'apercu',w)}catch(e){alert(e.message);btn.disabled=false}}
+
   function secondaryListC114(v){return Array.isArray(v)?v.join(', '):String(v||'')}
   function renderSecondaryCharacterPageC114(content,p,d,link,work,rels,medias){
     const portrait=p.portrait_url||characterMediaUrlV575((medias||[]).find(x=>/portrait/i.test(x.type||'')))||'';
