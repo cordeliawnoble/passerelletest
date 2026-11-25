@@ -7831,7 +7831,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       <button class="btn-secondary ${personnageFilter==='principal'?'active':''}" onclick="personnageFilter='principal';renderOeuvrePersonnages(document.getElementById('oeuvre-tab-content'))">Principaux</button>
       <button class="btn-secondary ${personnageFilter==='secondaire'?'active':''}" onclick="personnageFilter='secondaire';renderOeuvrePersonnages(document.getElementById('oeuvre-tab-content'))">Secondaires</button>
       <button class="btn-secondary ${personnageFilter==='tous'?'active':''}" onclick="personnageFilter='tous';renderOeuvrePersonnages(document.getElementById('oeuvre-tab-content'))">Tous</button>
-    </div><div style="display:flex;gap:8px;align-items:center"><input class="search-input" placeholder="Rechercher…" style="max-width:230px" oninput="filterCharacterCards(this.value)"><button class="btn-primary" onclick="openPersonnageOeuvreModal()">+ Ajouter un personnage</button></div></div>
+    </div><div style="display:flex;gap:8px;align-items:center"><input class="search-input" placeholder="Rechercher…" style="max-width:230px" oninput="filterCharacterCards(this.value)"><button class="btn-primary" onclick="openPersonnageOeuvreModal()">Lier un personnage</button><button class="btn-primary" onclick="openPersonnageOeuvreModal(null,true)">+ Créer un personnage</button></div></div>
     <div class="work-character-cards-c92" id="work-character-gallery">${filtered.map(d=>{const p=d.personnages||{},cd=characterDataV573(p),summary=cd.resume_rapide||p.resume||d.role||'Présentation à compléter';return `<article class="work-character-card-c92" data-search="${safeText([p.nom,d.role,d.faction,d.etat,summary].filter(Boolean).join(' '))}" onclick="openCharacterFromWorkV575('${d.personnage_id}')">${p.portrait_url?`<img src="${safeText(p.portrait_url)}" alt="">`:`<div class="work-character-placeholder-c92">${initials(p.nom)}</div>`}<div class="work-character-copy-c92"><div class="work-character-head-c92"><h3>${safeText(p.nom||'—')}</h3>${p.favori?'<span>♥</span>':''}</div><div class="work-character-importance-c135" onclick="event.stopPropagation()"><select aria-label="Importance dans cette œuvre" onchange="saveWorkImportanceC135('${d.personnage_id}',this.value)"><option value="Principal" ${importanceWorkC140(d.importance)==='principal'?'selected':''}>★ Principal</option><option value="Secondaire" ${!importanceWorkC140(d.importance)==='principal'?'selected':''}>◇ Secondaire</option></select></div></div></article>`}).join('')||'<div class="empty">Aucun personnage.</div>'}</div>`;
   }
   function importanceWorkC140(v){const s=String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();return s.includes('second')?'secondaire':s.includes('princip')?'principal':'secondaire'}
@@ -7851,8 +7851,8 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
           <div class="modal-head"><h2 id="modal-po-title">Ajouter un personnage</h2><button onclick="closePersonnageOeuvreModal()">✕</button></div>
           <div class="modal-body">
             <div id="po-select-zone">
-              <label>Personnage</label>
-              <select id="po-personnage-select"><option value="">— Sélectionner —</option><option value="__new__">+ Créer un nouveau personnage</option></select>
+              <div id="po-existing-zone"><label>Personnage existant</label>
+              <select id="po-personnage-select"><option value="">— Sélectionner —</option></select></div><button type="button" class="btn-secondary" id="po-mode-switch" style="margin:8px 0" onclick="setPoCreateMode(!poCreateMode)">+ Créer un nouveau personnage</button>
               <input id="po-nouveau-nom" placeholder="Nom du nouveau personnage" style="display:none; margin-top:8px;"><div id="c147-new" style="display:none"><p>Fiche Light · seul le nom est obligatoire.</p><label>Âge</label><input id="c147-age"><label>Profession / fonction</label><input id="c147-job"><label>Personnalité</label><textarea id="c147-personality"></textarea><label>Description physique</label><textarea id="c147-physical"></textarea><label>Informations essentielles</label><textarea id="c147-notes"></textarea></div>
             </div>
             <div class="row2" style="margin-top:12px;">
@@ -7874,14 +7874,24 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       </div>`;
   }
   let editingPoPersonnageId = null;
-  async function openPersonnageOeuvreModal(personnageId){
+  let poCreateMode = false;
+  function setPoCreateMode(on){
+    poCreateMode=!!on && !editingPoPersonnageId;
+    document.getElementById('po-existing-zone').style.display=poCreateMode?'none':'';
+    document.getElementById('po-mode-switch').style.display=editingPoPersonnageId?'none':'';
+    document.getElementById('po-mode-switch').textContent=poCreateMode?'Lier un personnage existant':'+ Créer un nouveau personnage';
+    document.getElementById('po-nouveau-nom').style.display=poCreateMode?'block':'none';
+    document.getElementById('modal-po-title').textContent=editingPoPersonnageId?'Modifier le lien':poCreateMode?'Créer un personnage · Light':'Lier un personnage';
+    c147Toggle(poCreateMode);
+  }
+  async function openPersonnageOeuvreModal(personnageId,createNew=false){
     editingPoPersonnageId = personnageId || null;
     document.getElementById('modal-po-title').textContent = personnageId ? 'Modifier le lien' : 'Ajouter un personnage';
     document.getElementById('po-delete').style.display = personnageId ? 'block' : 'none';
 
     const { data: allPersonnages } = await db().from('personnages').select('id, nom').order('nom');
     const sel = document.getElementById('po-personnage-select');
-    sel.innerHTML = '<option value="">— Sélectionner —</option>' + (allPersonnages||[]).map(p=>`<option value="${p.id}">${p.nom}</option>`).join('') + '<option value="__new__">+ Créer un nouveau personnage</option>';
+    sel.innerHTML = '<option value="">— Sélectionner —</option>' + (allPersonnages||[]).map(p=>`<option value="${p.id}">${p.nom}</option>`).join('');
     document.getElementById('po-nouveau-nom').style.display = 'none'; c147Toggle(false); for(const k of ['po-nouveau-nom','c147-age','c147-job','c147-personality','c147-physical','c147-notes']) document.getElementById(k).value='';
     document.getElementById('po-role').value=''; document.getElementById('po-importance').value='';
     document.getElementById('po-pov').value=''; document.getElementById('po-faction').value=''; document.getElementById('po-etat').value='';
@@ -7901,18 +7911,14 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       sel.disabled = false;
       document.getElementById('po-select-zone').style.opacity = '1';
     }
+    setPoCreateMode(createNew);
     document.getElementById('modal-po-overlay').classList.add('open');
   }
-  document.addEventListener('change', (e) => {
-    if (e.target && e.target.id === 'po-personnage-select') {
-      document.getElementById('po-nouveau-nom').style.display = (e.target.value === '__new__') ? 'block' : 'none'; c147Toggle(e.target.value === '__new__');
-    }
-  });
   function closePersonnageOeuvreModal(){ document.getElementById('modal-po-overlay').classList.remove('open'); }
   async function savePersonnageOeuvre(){
     let personnageId = editingPoPersonnageId;
     if (!personnageId) {
-      const selVal = document.getElementById('po-personnage-select').value;
+      const selVal = poCreateMode ? '__new__' : document.getElementById('po-personnage-select').value;
       if (!selVal) { alert('Choisis un personnage.'); return; }
       if (selVal === '__new__') {
         const nom = document.getElementById('po-nouveau-nom').value.trim();
