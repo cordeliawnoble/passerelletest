@@ -2215,7 +2215,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
   }
   async function entityC82(level,id){const table=level==='oeuvre'?'oeuvres':level==='saga'?'sagas':'sous_sagas';const r=await db().from(table).select('*').eq('id',id).single();if(r.error)throw r.error;return r.data}
   async function worksC82(level,id){if(level==='oeuvre')return[];let q=db().from('oeuvres').select('titre,banniere,couverture,numero_sous_saga,genre,statut').eq('archive',false);q=level==='saga'?q.eq('saga_id',id):q.eq('sous_saga_id',id);const r=await q.order('numero_sous_saga');if(r.error)throw r.error;return r.data||[]}
-  async function planC82(id){const r=await db().from('plans').select('ordre,numero,titre,acte,pov,statut,resume').eq('oeuvre_id',id).order('ordre');return r.error?[]:(r.data||[])}
+  async function planC82(id){const r=await db().from('plans').select('ordre,titre,acte,pov,statut,resume').eq('oeuvre_id',id).order('ordre');return r.error?[]:(r.data||[])}
   async function snapshotC82(level,id,opt){const e=await entityC82(level,id);return{v:1,kind:level,title:e.titre||e.nom||'Passerelle',date:new Date().toISOString(),hero:e.banniere||e.image_url||'',cover:e.couverture||e.image_couverture||'',info:opt.info?{genre:e.genre||'',statut:e.statut||e.statut_editorial_actuel||'',sous_titre:e.sous_titre||'',resume:e.resume||e.description||'',pitch:e.pitch||'',presentation:e.presentation||e.a_propos||''}:null,works:opt.works?await worksC82(level,id):[],characters:opt.characters?await charsC82(level,id):[],plan:opt.plan&&level==='oeuvre'?await planC82(id):[]}}
   function openShareC82(level,id){document.getElementById('share-c82')?.remove();document.body.insertAdjacentHTML('beforeend',`<aside class="drawer-v55 share-c82" id="share-c82"><div class="share-head-c82"><div><small>🔗 PARTAGE</small><h2>Consultation lecture seule</h2></div><button class="btn-secondary" onclick="this.closest('aside').remove()">✕</button></div><p>Choisis ce que contient la copie partagée. Le lien ne donne aucun accès d’écriture à Passerelle.</p><div class="share-options-c82"><label><input id="sh-info" type="checkbox" checked> Informations & présentation</label>${level!=='oeuvre'?'<label><input id="sh-works" type="checkbox" checked> Œuvres liées</label>':''}<label><input id="sh-chars" type="checkbox" checked> Personnages</label>${level==='oeuvre'?'<label><input id="sh-plan" type="checkbox"> Plan</label>':''}</div><button class="btn-primary" onclick="makeShareC82('${level}','${id}')">🔗 Créer et copier le lien</button>${level==='oeuvre'?`<hr><h3>🎨 Bible visuelle</h3><p>ZIP des personnages liés, avec fiches canoniques et références visuelles.</p><button class="btn-secondary" onclick="visualBibleC82('${id}')">📦 Exporter la Bible visuelle</button>`:''}<div id="share-status-c82" class="admin-inline-status"></div></aside>`)}
   async function makeShareC82(level,id){const s=document.getElementById('share-status-c82');try{s.textContent='Création…';const snap=await snapshotC82(level,id,{info:document.getElementById('sh-info')?.checked,works:document.getElementById('sh-works')?.checked,characters:document.getElementById('sh-chars')?.checked,plan:document.getElementById('sh-plan')?.checked}),token=await packC82(snap),url=location.href.split('#')[0].split('?')[0]+'#share='+token;await navigator.clipboard.writeText(url);s.textContent='✓ Lien copié · lecture seule'}catch(e){s.textContent='⚠ '+e.message}}
@@ -3359,7 +3359,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
               <div class="admin-section-grid three">
                 <div><label>Statut manuscrit</label><select id="aow-statut">${manuscriptStatuses.map(x=>`<option ${o.statut===x?'selected':''}>${x}</option>`).join('')}</select></div>
                 <div><label>Objectif global de mots</label><input type="number" id="aow-objectif" value="${o.objectif_mots||''}"><button type="button" class="btn-secondary" style="margin-top:6px" onclick="distributeWorkWordTarget()">↻ Répartir sur le Plan</button></div>
-                <div><label>Identifiant Atelier</label><input id="aow-code-session" value="${safeText(o.atelier_project_id||o.code_session||'')}" placeholder="ex. EC-T2"></div>
+                <div><label>Identifiant Atelier</label><input id="aow-code-session" value="${safeText(o.atelier_project_id||o.code_session||'')}" placeholder="ex. EC-T2"><button type="button" class="btn-secondary" style="margin-top:6px" onclick="document.getElementById('aow-code-session').value=this.dataset.code" data-code="${safeText(o.passerelle_id||'')}">Utiliser le code Passerelle</button></div>
               </div>
               <div class="admin-work-note" id="atelier-sync-box-v576c">🔌 <strong>Atelier</strong> : connexion via relais Supabase. Passerelle lit uniquement les chapitres marqués « Rédigé ». Les lignes planifiées restent dans le Plan et ne créent jamais de faux chapitres Manuscrit.<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn-primary" onclick="syncAtelierWorkV576c()">↻ Synchroniser maintenant</button><button type="button" class="btn-secondary" onclick="testAtelierConnectorV576c()">Tester la connexion</button><span id="atelier-sync-status-v576c" style="font-size:12px;color:var(--text-dim)">${o.atelier_last_sync_at?'Dernière synchro : '+new Date(o.atelier_last_sync_at).toLocaleString('fr-FR'):'Jamais synchronisé'}</span></div></div>
             </details>
@@ -4512,9 +4512,9 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     }
 
     const syncedNumbers=new Set(written.map(c=>Number(c.number??c.numero??c.chapterNumber??c["Chapitre"])).filter(n=>Number.isInteger(n)&&n>0));
-    const pr=await db().from('plans').select('id,numero,ordre,statut').eq('oeuvre_id',work.id);
+    const pr=await db().from('plans').select('id,ordre,statut').eq('oeuvre_id',work.id);
     if(pr.error)throw pr.error;
-    const planIds=(pr.data||[]).filter(p=>syncedNumbers.has(Number(p.numero||p.ordre))&&!/^(écrit|terminé|relu)$/i.test(p.statut||'')).map(p=>p.id);
+    const planIds=(pr.data||[]).filter(p=>syncedNumbers.has(Number(p.ordre))&&!/écrit|ecrit|rédig|redig|termin|relu|corrig|valid/i.test(p.statut||'')).map(p=>p.id);
     if(planIds.length){const r=await db().from('plans').update({statut:'Écrit'}).in('id',planIds);if(r.error)throw r.error;}
     const now=new Date().toISOString();
     const wr=await db().from('oeuvres')
@@ -4545,8 +4545,8 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       if(!force && cfg?.atelier_auto_sync_enabled===false)return;
 
       const {data:works,error}=await db().from('oeuvres')
-        .select('id,titre,atelier_project_id,code_session,atelier_last_sync_at,archive')
-        .eq('archive',false);
+        .select('id,titre,passerelle_id,atelier_project_id,code_session,atelier_last_sync_at,archive')
+        .or('archive.is.null,archive.eq.false');
       if(error)throw error;
 
       const connected=(works||[]).filter(w=>String(w.atelier_project_id||w.code_session||'').trim());
@@ -4582,7 +4582,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
           `🔌 Atelier synchronisé · ${touched} œuvre(s) · ${created} chapitre(s) créé(s) · ${updated} mis à jour${errors?` · ${errors} erreur(s)`:''}`
         );
       }
-      return {report,errors,created,updated};
+      return {report,errors,created,updated,unconnected:(works||[]).filter(w=>!String(w.atelier_project_id||w.code_session||'').trim()).map(w=>({title:w.titre,code:w.passerelle_id}))};
     }catch(e){
       console.warn('Synchro Atelier automatique C80',e);
       if(force){showTransientStatusV572('⚠ Synchro Atelier : '+(e?.message||e));throw e;}
@@ -4600,7 +4600,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       const result=await runAtelierAutoSyncC80({force:true,reason:'manual-c119'});
       if(!result)throw new Error('Aucun résultat de synchronisation.');
       const lines=result.report.map(r=>`${r.title} (${r.projectId}) : ${r.error?'ERREUR : '+r.error:`${r.received} reçu(s), ${r.written} rédigé(s), ${r.created} créé(s), ${r.updated} actualisé(s), ${r.unchanged} inchangé(s), ${r.plans} plan(s) actualisé(s)${r.invalid?' · '+r.invalid+' numéro(s) invalide(s)':''}${!r.written?' · Aucun chapitre rédigé reçu':''}`}`);
-      if(status){status.style.whiteSpace='pre-wrap';status.style.display='block';status.textContent=(result.errors?'⚠ Synchronisation avec erreurs':'Rapport de synchronisation')+'\n'+(lines.join('\n')||'Aucune œuvre connectée.');}
+      if(status){status.style.whiteSpace='pre-wrap';status.style.display='block';status.textContent=(result.errors?'⚠ Synchronisation avec erreurs':'Rapport de synchronisation')+'\n'+(lines.join('\n')||'Aucune œuvre connectée.')+(result.unconnected?.length?'\n\nŒuvres sans identifiant Atelier enregistré :\n'+result.unconnected.map(w=>`${w.title} (${w.code||'sans code Passerelle'})`).join('\n'):'');}
     }catch(e){
       console.warn('Synchro Atelier manuelle C119',e);
       if(status)status.textContent='⚠ '+(e?.message||e);
