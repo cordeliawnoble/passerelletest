@@ -4470,7 +4470,7 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     let created=0,updated=0,unchanged=0;
 
     for(const c of written){
-      const numero=Number(c.number);
+      const numero=Number(c.number??c.numero??c.chapterNumber??c["Chapitre"]);
       if(!Number.isFinite(numero)||numero<1)continue;
       const old=byNum.get(numero);
       const words=Number(String(c.words??c.nb_mots??c.wordCount??0).replace(/[^0-9-]/g,''))||0;
@@ -4511,6 +4511,11 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       }
     }
 
+    const syncedNumbers=new Set(written.map(c=>Number(c.number??c.numero??c.chapterNumber??c["Chapitre"])).filter(n=>Number.isInteger(n)&&n>0));
+    const pr=await db().from('plans').select('id,numero,ordre,statut').eq('oeuvre_id',work.id);
+    if(pr.error)throw pr.error;
+    const planIds=(pr.data||[]).filter(p=>syncedNumbers.has(Number(p.numero||p.ordre))&&!/^(écrit|terminé|relu)$/i.test(p.statut||'')).map(p=>p.id);
+    if(planIds.length){const r=await db().from('plans').update({statut:'Écrit'}).in('id',planIds);if(r.error)throw r.error;}
     const now=new Date().toISOString();
     const wr=await db().from('oeuvres')
       .update({atelier_last_sync_at:now,updated_at:now})
@@ -4520,13 +4525,13 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     if(!silent){
       showTransientStatusV572(`Atelier · ${work.titre||projectId} : ${created} créé(s), ${updated} mis à jour, ${unchanged} inchangé(s).`);
     }
-    return {projectId,written:written.length,created,updated,unchanged};
+    return {projectId,received:(data.chapters||[]).length,written:written.length,created,updated,unchanged,invalid:written.length-created-updated-unchanged,plans:planIds.length};
   }
 
   async function runAtelierAutoSyncC80({force=false,reason='auto'}={}){
     if(!currentUser)return;
     // C119 · une synchro manuelle forcée doit rester cliquable même si l'auto-sync tourne.
-    if(atelierAutoSyncRunningC80 && !force)return;
+    if(atelierAutoSyncRunningC80){if(force)throw new Error('Une synchronisation est déjà en cours. Réessaie dans un instant.');return;}
     if(!force && Date.now()-atelierAutoSyncLastRunC80<5*60*1000)return;
 
     atelierAutoSyncRunningC80=true;
@@ -4545,18 +4550,20 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
       if(error)throw error;
 
       const connected=(works||[]).filter(w=>String(w.atelier_project_id||w.code_session||'').trim());
-      let touched=0,created=0,updated=0,errors=0;
+      let touched=0,created=0,updated=0,errors=0; const report=[];
 
       for(const work of connected){
         try{
           const r=await syncAtelierWorkRecordC80(work,{silent:true});
           if(!r?.skipped){
             touched++;
+            report.push({title:work.titre, ...r});
             created+=r.created||0;
             updated+=r.updated||0;
           }
         }catch(e){
           errors++;
+          report.push({title:work.titre,projectId:work.atelier_project_id||work.code_session,error:e?.message||String(e)});
           console.warn(`Atelier auto · ${work.titre||work.id}`,e);
         }
       }
@@ -4575,9 +4582,10 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
           `🔌 Atelier synchronisé · ${touched} œuvre(s) · ${created} chapitre(s) créé(s) · ${updated} mis à jour${errors?` · ${errors} erreur(s)`:''}`
         );
       }
+      return {report,errors,created,updated};
     }catch(e){
       console.warn('Synchro Atelier automatique C80',e);
-      if(force)showTransientStatusV572('⚠ Synchro Atelier : '+(e?.message||e));
+      if(force){showTransientStatusV572('⚠ Synchro Atelier : '+(e?.message||e));throw e;}
     }finally{
       atelierAutoSyncRunningC80=false;
     }
@@ -4589,8 +4597,10 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     if(btn){btn.disabled=true;btn.style.opacity='.65';btn.style.cursor='wait';}
     if(status)status.textContent='Synchronisation Atelier en cours…';
     try{
-      await runAtelierAutoSyncC80({force:true,reason:'manual-c119'});
-      if(status)status.textContent='✓ Synchronisation terminée';
+      const result=await runAtelierAutoSyncC80({force:true,reason:'manual-c119'});
+      if(!result)throw new Error('Aucun résultat de synchronisation.');
+      const lines=result.report.map(r=>`${r.title} (${r.projectId}) : ${r.error?'ERREUR : '+r.error:`${r.received} reçu(s), ${r.written} rédigé(s), ${r.created} créé(s), ${r.updated} actualisé(s), ${r.unchanged} inchangé(s), ${r.plans} plan(s) actualisé(s)${r.invalid?' · '+r.invalid+' numéro(s) invalide(s)':''}${!r.written?' · Aucun chapitre rédigé reçu':''}`}`);
+      if(status){status.style.whiteSpace='pre-wrap';status.style.display='block';status.textContent=(result.errors?'⚠ Synchronisation avec erreurs':'Rapport de synchronisation')+'\n'+(lines.join('\n')||'Aucune œuvre connectée.');}
     }catch(e){
       console.warn('Synchro Atelier manuelle C119',e);
       if(status)status.textContent='⚠ '+(e?.message||e);
@@ -4848,20 +4858,20 @@ border:1px solid var(--line)!important;background:#fff!important;border-radius:9
     // C139 : l'accueil tient compte des mots réellement enregistrés dans les chapitres.
     // La fiche œuvre peut avoir un compteur mots_ecrits ancien, notamment après import.
     // On ne modifie aucune donnée : on retient le total le plus élevé à l'affichage.
-    const homeChapterWords = new Map();
+    const homeChapterWords = new Map(); let homeChapterReadError=false;
     const homeWritingIds = (enBureau.data||[]).map(o=>o.id).filter(Boolean);
     if(homeWritingIds.length){
-      const homeChapterResult = await db().from('chapitres').select('oeuvre_id,nb_mots,etat,statut').in('oeuvre_id',homeWritingIds);
+      const homeChapterResult = await db().from('chapitres').select('oeuvre_id,nb_mots').in('oeuvre_id',homeWritingIds);
       if(!homeChapterResult.error){
         (homeChapterResult.data||[]).forEach(c=>{
           const n=Number(c.nb_mots)||0;
-          if(n>0)homeChapterWords.set(c.oeuvre_id,(homeChapterWords.get(c.oeuvre_id)||0)+n);
+          homeChapterWords.set(c.oeuvre_id,(homeChapterWords.get(c.oeuvre_id)||0)+Math.max(0,n));
         });
-      }else console.warn('C139 : compteur chapitres indisponible',homeChapterResult.error);
+      }else {homeChapterReadError=true;console.warn('C147.2 : compteur chapitres indisponible',homeChapterResult.error);}
     }
     // C139 : objectif de mots de la fiche œuvre comme dénominateur ;
     // mots enregistrés dans la fiche ou dans les chapitres comme numérateur.
-    const writingCards=(enBureau.data||[]).slice(0,3).map(o=>{const objectif=Number(o.objectif_mots)||0;const ficheWords=Number(o.mots_ecrits)||0;const chapterWords=homeChapterWords.get(o.id)||0;const ecrits=ficheWords>0?ficheWords:chapterWords;const pct=objectif>0?Math.max(0,Math.min(100,Math.round(ecrits/objectif*100))):0;return `<article class="home-writing-card" onclick="openOeuvreDetail('${o.id}')"><div class="home-writing-cover">${o.couverture?`<img src="${safeText(o.couverture)}">`:''}</div><div class="home-writing-body"><div class="home-writing-title">${safeText(o.titre)}</div><div class="home-writing-progress"><i style="width:${pct}%"></i></div><div class="home-writing-meta"><span>${safeText(o.statut_editorial_actuel||o.statut||'En écriture')}</span><b title="Fiche : ${ficheWords.toLocaleString('fr-FR')} mots · Chapitres : ${chapterWords.toLocaleString('fr-FR')} mots · Objectif : ${objectif.toLocaleString('fr-FR')} mots">${pct}% ⓘ</b></div></div></article>`}).join('');
+    const writingCards=(enBureau.data||[]).slice(0,3).map(o=>{const objectif=Number(o.objectif_mots)||0;const ficheWords=Number(o.mots_ecrits)||0;const chapterWords=homeChapterWords.get(o.id)||0;const ecrits=homeChapterWords.has(o.id)?chapterWords:0;const pct=objectif>0?Math.max(0,Math.min(100,Math.round(ecrits/objectif*100))):0;return `<article class="home-writing-card" onclick="openOeuvreDetail('${o.id}')"><div class="home-writing-cover">${o.couverture?`<img src="${safeText(o.couverture)}">`:''}</div><div class="home-writing-body"><div class="home-writing-title">${safeText(o.titre)}</div><div class="home-writing-progress"><i style="width:${pct}%"></i></div><div class="home-writing-meta"><span>${safeText(o.statut_editorial_actuel||o.statut||'En écriture')}</span><b title="Fiche : ${ficheWords.toLocaleString('fr-FR')} mots · Chapitres : ${chapterWords.toLocaleString('fr-FR')} mots · Objectif : ${objectif.toLocaleString('fr-FR')} mots">${homeChapterReadError?'Indisponible':pct+'%'} ⓘ</b></div></div></article>`}).join('');
     const horizonYears=[...new Set([now.getFullYear(),now.getFullYear()+1,homeHorizonYearV576c36,...(horizonQuery.data||[]).map(o=>Number(o.horizon_annee)).filter(Boolean)])].sort((a,b)=>a-b);
     const horizonCards=(horizonQuery.data||[]).map(o=>{
       const status=o.statut_editorial_actuel||o.statut||'Projet';
